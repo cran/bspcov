@@ -29,7 +29,7 @@
 #' 	Gelman, A., Hwang, J., and Vehtari, A. (2014). "Understanding predictive information criteria for Bayesian models." \emph{Statistics and computing},
 #' 	24(6), 997-1016.
 #'
-#' @importFrom furrr future_map furrr_options
+#' @importFrom furrr future_map2 furrr_options
 #' @importFrom future plan multisession
 #' @importFrom dplyr arrange desc
 #' @importFrom mvtnorm rmvnorm
@@ -43,24 +43,20 @@
 #' X <- mvtnorm::rmvnorm(25,sigma = Sigma0)
 #' kvec <- 1:2
 #' epsvec <- c(0.01,0.05)
-#' res <- bspcov::cv.bandPPP(X,kvec,epsvec,nsample=10,ncores=4)
+#' res <- bspcov::cv.bandPPP(X,kvec,epsvec,nsample=10,ncores=1)
 #' plot(res)}
-#' \dontshow{
-#' # R CMD check: make sure any open connections are closed afterward
-#' if (!inherits(future::plan(), "sequential")) future::plan(future::sequential)
-#' }
 #'
 cv.bandPPP <- function(X, kvec, epsvec, prior = list(), nsample = 2000, ncores = 2){
   stopifnot(!missing(kvec))
   stopifnot(!missing(epsvec))
-  future::plan(future::multisession, workers = ncores)
+  with(future::plan(future::multisession, workers = ncores), local = TRUE)
 
   tuneparams <- expand.grid(k = kvec, eps = epsvec)
-  elpd <- furrr::future_map(1:dim(tuneparams)[1],
-                            ~mean(loo_pred_loglik(X = X, k = tuneparams$k[.x],
-                                                  eps = tuneparams$eps[.x],
-                                                  nsample = nsample, prior = prior)),
-                            .options = furrr::furrr_options(seed = TRUE)) %>% unlist %>%
+  elpd <- furrr::future_map2(tuneparams$k, tuneparams$eps,
+                             ~mean(loo_pred_loglik(X = X, k = .x,
+                                                   eps = .y,
+                                                   nsample = nsample, prior = prior)),
+                             .options = furrr::furrr_options(seed = TRUE)) %>% unlist %>%
     cbind(tuneparams, logpdf=.) %>% dplyr::arrange(dplyr::desc(logpdf))
 
   out <- list()
